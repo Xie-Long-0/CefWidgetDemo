@@ -5,68 +5,68 @@
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>qml;cpp;c;cc;cxx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
     </Filter>
-    <Filter Include="Header Files">
-      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
-      <Extensions>h;hh;hpp;hxx;hm;inl;inc;xsd</Extensions>
-    </Filter>
     <Filter Include="Resource Files">
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>qrc;rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
-    <Filter Include="Form Files">
-      <UniqueIdentifier>{99349809-55BA-4b9d-BF79-8FDBB0286EB3}</UniqueIdentifier>
-      <Extensions>ui</Extensions>
-    </Filter>
     <Filter Include="Translation Files">
       <UniqueIdentifier>{639EADAA-A684-42e4-A9AD-28FC9BCB8F7C}</UniqueIdentifier>
       <Extensions>ts</Extensions>
+    </Filter>
+    <Filter Include="core">
+      <UniqueIdentifier>{593ef619-3dfc-4014-939f-d062c0a34d4e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ui">
+      <UniqueIdentifier>{cd2e30e4-e3b2-460c-9042-367e117ec6f4}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
     <QtRcc Include="CefWidgetDemo.qrc">
       <Filter>Resource Files</Filter>
     </QtRcc>
-    <QtUic Include="CefWidgetDemo.ui">
-      <Filter>Form Files</Filter>
-    </QtUic>
-    <QtMoc Include="CefWidgetDemo.h">
-      <Filter>Header Files</Filter>
-    </QtMoc>
-    <ClCompile Include="CefWidgetDemo.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="CefWidget.cpp">
-      <Filter>Source Files</Filter>
+    <ClCompile Include="CefWidgetDemo.cpp">
+      <Filter>ui</Filter>
     </ClCompile>
-    <ClCompile Include="BWCefApp.cpp">
-      <Filter>Source Files</Filter>
+    <ClCompile Include="core\MyCefApp.cpp">
+      <Filter>core</Filter>
     </ClCompile>
-    <ClCompile Include="BWCefClient.cpp">
-      <Filter>Source Files</Filter>
+    <ClCompile Include="core\MyCefClient.cpp">
+      <Filter>core</Filter>
     </ClCompile>
-    <ClCompile Include="BWCefRenderHandler.cpp">
-      <Filter>Source Files</Filter>
+    <ClCompile Include="core\MyCefRenderHandler.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="core\MyCefView.cpp">
+      <Filter>core</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <QtMoc Include="CefWidget.h">
-      <Filter>Header Files</Filter>
+    <QtMoc Include="CefWidgetDemo.h">
+      <Filter>ui</Filter>
     </QtMoc>
-    <QtMoc Include="BWCefClient.h">
-      <Filter>Header Files</Filter>
+    <QtMoc Include="core\MyCefClient.h">
+      <Filter>core</Filter>
+    </QtMoc>
+    <QtMoc Include="core\MyCefView.h">
+      <Filter>core</Filter>
     </QtMoc>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="BWCefApp.h">
-      <Filter>Header Files</Filter>
+    <QtUic Include="CefWidgetDemo.ui">
+      <Filter>ui</Filter>
+    </QtUic>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="core\MyCefApp.h">
+      <Filter>core</Filter>
     </ClInclude>
-    <ClInclude Include="BWCefRenderHandler.h">
-      <Filter>Header Files</Filter>
+    <ClInclude Include="core\MyCefRenderHandler.h">
+      <Filter>core</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>
