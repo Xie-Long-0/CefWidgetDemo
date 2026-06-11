@@ -3,10 +3,12 @@
 #include <QPainter>
 #include <QDebug>
 #include "MyCefView.h"
+#include "MyCefMenuBuilder.h"
 
 MyCefRenderHandler::MyCefRenderHandler(MyCefView *widget)
     : m_widget(widget)
-{}
+{
+}
 
 void MyCefRenderHandler::OnPaint(CefRefPtr<CefBrowser> browser, PaintElementType type, const RectList &dirtyRects, const void *buffer, int width, int height)
 {
@@ -17,14 +19,6 @@ void MyCefRenderHandler::OnPaint(CefRefPtr<CefBrowser> browser, PaintElementType
         height,
         width * 4,
         QImage::Format_ARGB32_Premultiplied);
-
-    //qDebug() << "OnPaint: frame" << frame.isNull();
-    //static int count = 0;
-    //if (count < 10)
-    //{
-    //    frame.save(QString("frame_%1.png").arg(count));
-    //    count++;
-    //}
 
     // ref target image
     QImage targetImage = frame.copy();
@@ -110,11 +104,11 @@ bool MyCefRenderHandler::GetScreenPoint(CefRefPtr<CefBrowser> browser, int viewX
 {
     auto ptScreen = QPoint(0, 0);
 
-        if (m_widget)
-        {
-            QPoint vp = QPoint(viewX, viewY);
-            ptScreen = m_widget->mapToGlobal(vp);
-        }
+    if (m_widget)
+    {
+        QPoint vp = QPoint(viewX, viewY);
+        ptScreen = m_widget->mapToGlobal(vp);
+    }
 
     screenX = ptScreen.x();
     screenY = ptScreen.y();
@@ -139,7 +133,7 @@ void MyCefRenderHandler::OnPopupShow(CefRefPtr<CefBrowser> browser, bool show)
     updatePopupVisibility(show);
 }
 
-void MyCefRenderHandler::OnPopupSize(CefRefPtr<CefBrowser> browser, const CefRect & rect)
+void MyCefRenderHandler::OnPopupSize(CefRefPtr<CefBrowser> browser, const CefRect &rect)
 {
     updatePopupRect(rect);
 }
@@ -158,13 +152,96 @@ void MyCefRenderHandler::OnVirtualKeyboardRequested(CefRefPtr<CefBrowser> browse
 {
     if (input_mode != CEF_TEXT_INPUT_MODE_NONE)
     {
-        m_widget->setAttribute(Qt::WA_InputMethodEnabled, true);
-    }
-    else
-    {
-        m_widget->setAttribute(Qt::WA_InputMethodEnabled, false);
+        QMetaObject::invokeMethod(m_widget, [=]() {
+            auto inputMethod = QGuiApplication::inputMethod();
+            if (inputMethod)
+            {
+                inputMethod->update(Qt::ImQueryAll);
+                inputMethod->show();
+            }
+            }, Qt::QueuedConnection);
     }
     qDebug() << "OnVirtualKeyboardRequested: input_mode=" << input_mode;
+}
+
+bool MyCefRenderHandler::StartDragging(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDragData> drag_data, DragOperationsMask allowed_ops, int x, int y)
+{
+    QMetaObject::invokeMethod(m_widget, [=]() mutable {
+        m_widget->onStartDragging(drag_data, allowed_ops);
+        }, Qt::QueuedConnection);
+    return true;
+}
+
+void MyCefRenderHandler::UpdateDragCursor(CefRefPtr<CefBrowser> browser, DragOperation operation)
+{
+    QMetaObject::invokeMethod(m_widget, [=]() {
+        m_widget->onUpdateDragCursor(operation);
+        }, Qt::QueuedConnection);
+}
+
+void MyCefRenderHandler::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefContextMenuParams> params, CefRefPtr<CefMenuModel> model)
+{
+    // popup browser doesn't involve off-screen rendering
+    if (browser->IsPopup())
+    {
+        return;
+    }
+    model->AddItem(10, "Dev Tools");
+
+    auto menuData = MenuBuilder::CreateMenuDataFromCefMenu(model.get());
+    QMetaObject::invokeMethod(m_widget, [=]() {
+        m_widget->onBeforeCefContextMenu(menuData);
+        }, Qt::QueuedConnection);
+}
+
+bool MyCefRenderHandler::RunContextMenu(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefContextMenuParams> params, CefRefPtr<CefMenuModel> model, CefRefPtr<CefRunContextMenuCallback> callback)
+{
+    // popup browser doesn't involve off-screen rendering
+    if (browser->IsPopup())
+    {
+        return false;
+    }
+    QPoint pos(params->GetXCoord(), params->GetYCoord());
+    QMetaObject::invokeMethod(m_widget, [=]() {
+        m_widget->onRunCefContextMenu(pos, callback);
+        });
+    return true;
+}
+
+bool MyCefRenderHandler::OnContextMenuCommand(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefContextMenuParams> params, int command_id, EventFlags event_flags)
+{
+    // dev tools
+    if (command_id == 10)
+    {
+        CefRefPtr<CefBrowserHost> host = browser->GetHost();
+        CefWindowInfo wi;
+        wi.SetAsPopup(nullptr, "DevTools");
+        host->ShowDevTools(wi, host->GetClient(), CefBrowserSettings(), CefPoint());
+
+        return true;
+    }
+    return false;
+}
+
+void MyCefRenderHandler::OnContextMenuDismissed(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame)
+{
+    QMetaObject::invokeMethod(m_widget, [=]() {
+        m_widget->onCefContextMenuDismissed();
+        });
+}
+
+void MyCefRenderHandler::OnTakeFocus(CefRefPtr<CefBrowser> browser, bool next)
+{
+    QMetaObject::invokeMethod(m_widget, [=]() {
+        m_widget->onCefWindowLostTabFocus(next);
+        });
+}
+
+void MyCefRenderHandler::OnGotFocus(CefRefPtr<CefBrowser> browser)
+{
+    QMetaObject::invokeMethod(m_widget, [=]() {
+        m_widget->onCefWindowGotFocus();
+        });
 }
 
 void MyCefRenderHandler::render()
@@ -185,12 +262,7 @@ void MyCefRenderHandler::render()
         {
             QMutexLocker locker(&m_cefViewLock);
             painter.drawImage(
-                QRect{
-                  0,
-                  0,
-                  m_cefViewImage.width(),
-                  m_cefViewImage.height()
-                },
+                QRect{ 0, 0, m_cefViewImage.width(), m_cefViewImage.height() },
                 m_cefViewImage);
         }
 

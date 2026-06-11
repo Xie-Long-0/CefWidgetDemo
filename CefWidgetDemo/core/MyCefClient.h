@@ -9,31 +9,31 @@
 #include "MyCefRenderHandler.h"
 
 namespace MyCef {
-    enum ClientID
-    {
-        General,
-        ClientID_Max
-    };
+enum ClientID
+{
+    General,
+    ClientID_Max
+};
 };
 
 class MyCefClient : public QObject
-                  , public CefClient
-                  , public CefLifeSpanHandler   // 浏览器生命周期管理
-                  , public CefLoadHandler       // 处理页面加载事件
-                  , public CefRequestHandler    // 导航请求拦截
-                  , public CefResourceRequestHandler // 资源请求拦截
-                  , public CefContextMenuHandler // 右键菜单
-                  , public CefDisplayHandler
-                  , public CefDownloadHandler
+    , public CefClient
+    , public CefLifeSpanHandler   // 浏览器生命周期管理
+    , public CefLoadHandler       // 处理页面加载事件
+    , public CefRequestHandler    // 导航请求拦截
+    , public CefResourceRequestHandler // 资源请求拦截
+    , public CefDisplayHandler
+    , public CefDownloadHandler
 {
     Q_OBJECT
-    IMPLEMENT_REFCOUNTING(MyCefClient);
+        IMPLEMENT_REFCOUNTING(MyCefClient);
 
 public:
     MyCefClient(MyCef::ClientID id, CefRefPtr<MyCefRenderHandler> renderHandler)
         : m_id(id)
         , m_renderHandler(renderHandler)
     {
+        qRegisterMetaType<MyCef::ClientID>("MyCef::ClientID");
     }
     ~MyCefClient()
     {
@@ -52,13 +52,13 @@ public:
     {
         return this;
     }
-    CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool is_navigation, bool is_download, const CefString& request_initiator, bool& disable_default_handling) override
+    CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool is_navigation, bool is_download, const CefString &request_initiator, bool &disable_default_handling) override
     {
         return this;
     }
     CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override
     {
-        return this;
+        return m_renderHandler;
     }
     CefRefPtr<CefDisplayHandler> GetDisplayHandler() override
     {
@@ -69,6 +69,10 @@ public:
         return this;
     }
     CefRefPtr<CefRenderHandler> GetRenderHandler() override
+    {
+        return m_renderHandler;
+    }
+    CefRefPtr<CefFocusHandler> GetFocusHandler() override
     {
         return m_renderHandler;
     }
@@ -96,37 +100,11 @@ public:
     void OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, ErrorCode errorCode,
                      const CefString &errorText, const CefString &failedUrl) override;
 
-    void OnBeforeContextMenu(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefContextMenuParams> params, CefRefPtr<CefMenuModel> model) override
-    {
-        model->AddItem(10, "Dev Tools");
-
-        //model->Remove(131);   // 后退
-        //model->Remove(132);   // 前进
-    }
-    bool RunContextMenu(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefContextMenuParams> params, CefRefPtr<CefMenuModel> model, CefRefPtr<CefRunContextMenuCallback> callback) override
-    {
-        // 返回false执行默认菜单调用，返回true通过callback执行自定义菜单调用
-        return false;
-    }
-    bool OnContextMenuCommand(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefContextMenuParams> params, int command_id, EventFlags event_flags) override
-    {
-        if (command_id == 10)
-        {
-            CefRefPtr<CefBrowserHost> host = browser->GetHost();
-            CefWindowInfo wi;
-            wi.SetAsPopup(nullptr, "DevTools");
-            host->ShowDevTools(wi, host->GetClient(), CefBrowserSettings(), CefPoint());
-
-            return true;
-        }
-        return false;
-    }
-
     // CefRequestHandler methods:
     // Frame导航开始前
     bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool user_gesture, bool is_redirect) override;
 
-    void OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString& url) override;
+    void OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString &url) override;
 
     // CefResourceRequestHandler methods:
     // 拦截资源加载请求
@@ -153,20 +131,18 @@ public:
     bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source_process, CefRefPtr<CefProcessMessage> message) override;
 
     //JS消息发送接口
-    void SendMessageToJS(const QString &method, const QJsonValue &param);
+    void SendMessageToJS(const QByteArray &message);
 
 public slots:
     void reload();
-
-private:
-    bool parseJsMsg(const QByteArray &bytes, QString &method, QJsonValue &params, int &id);
 
 signals:
     void browserCreated();
     void browserClosed();
     void loadFinished(bool ok);
-    void sigJsCommonMsg(const QString& method, const QJsonValue& params);
+    void sigJsCommonMsg(const QByteArray &message);
     void popupWindowOpen(const QString &url);
+    void addressChanged(const QString &url);
 
 private:
     CefRefPtr<CefBrowser> m_browser;

@@ -6,10 +6,11 @@
 
 #include "MyCefClient.h"
 #include "MyCefRenderHandler.h"
+#include "MyCefMenuBuilder.h"
 
 class MyCefView : public QWidget
 {
-    Q_OBJECT
+    Q_OBJECT;
 
     struct OsrPrivateData
     {
@@ -37,28 +38,34 @@ class MyCefView : public QWidget
     } osr;
 
 public:
-    MyCefView(QWidget *parent = nullptr);
+    MyCefView(MyCef::ClientID id, QWidget *parent = nullptr);
     ~MyCefView();
-
-    void onLoadUrl(const QString &url);
-    void uninit();
-    void setAutoLoad(bool autoLoad)
-    {
-        m_autoLoad = autoLoad;
-    }
 
 public slots:
     void init();
+    void uninit();
     void updateImage(const QImage &image)
     {
         m_image = image;
         update();
     }
+    void loadUrl(const QString &url, const QMap<QByteArray, QByteArray> &headers = {});
+    void reloadPage();
 
     void onOsrImeCursorRectChanged(const QRect &rect);
+    void onStartDragging(CefRefPtr<CefDragData> &dragData, CefRenderHandler::DragOperationsMask allowedOps);
+    void onUpdateDragCursor(CefRenderHandler::DragOperationsMask allowedOps);
+    void onBeforeCefContextMenu(const MenuBuilder::MenuData &data);
+    void onRunCefContextMenu(const QPoint &pos, CefRefPtr<CefRunContextMenuCallback> callback);
+    void onCefContextMenuDismissed();
+    void onCefWindowLostTabFocus(bool next);
+    void onCefWindowGotFocus();
 
-signals:
-    void popupWindowOpen(const QString &url);
+    // 发送JS消息
+    void sendMessageToJS(const QString &method, const QJsonValue &param);
+
+private slots:
+    void onReceiveJsCommonMsg(const QByteArray &message);
 
 protected:
     void paintEvent(QPaintEvent *e) override;
@@ -74,10 +81,31 @@ private:
     void onViewInputMethodEvent(QInputMethodEvent *e);
     void onViewKeyEvent(QKeyEvent *e);
     void onViewMouseEvent(QMouseEvent *e);
+    void onTouchEvent(QTouchEvent *e);
+    void onDragEnterEvent(QDragEnterEvent *e);
+    void onDragMoveEvent(QDragMoveEvent *e);
+    void onDragLeaveEvent(QDragLeaveEvent *e);
+    void onDropEvent(QDropEvent *e);
+    void onContextMenuEvent(QContextMenuEvent *e);
+    void onContextMenuTriggered(QAction *act);
+    void onContextMenuDestroyed(QObject *);
+
+    /**
+     * @brief 解析JS消息，约定消息格式为：{"method": "js_method_name", "params": {...}, "id": 123}
+     */
+    bool parseJsMsg(const QByteArray &bytes, QString &method, QJsonValue &params, int &id);
+
+signals:
+    void browserCreated();
+    void browserClosed();
+    void loadFinished(bool ok);
+    void sigJsCommonMsg(const QString &method, const QJsonValue &params);
+    void popupWindowOpen(const QString &url);
+    void addressChanged(const QString &url);
 
 private:
     CefRefPtr<MyCefClient> m_client;
     CefRefPtr<MyCefRenderHandler> m_renderHandler;
     QImage m_image;
-    bool m_autoLoad = false;
+    MyCef::ClientID m_id;
 };

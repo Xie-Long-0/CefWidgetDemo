@@ -1,12 +1,9 @@
 #include "MyCefClient.h"
-#include <QJsonParseError>
 #include <QDebug>
 #include <QSize>
 #include <QStandardPaths>
 #include <QFileInfo>
 #include <QDesktopServices>
-#include <QJsonObject>
-#include <QJsonValue>
 #include "include/wrapper/cef_helpers.h"
 #include "MyCefApp.h"
 
@@ -56,6 +53,7 @@ void MyCefClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser, bool isLoa
 {
     if (!isLoading)
     {
+        qDebug() << "\033[33mLoadingState:" << isLoading << canGoBack << canGoForward << "\033[0m";
         emit loadFinished(true);
     }
 }
@@ -78,7 +76,6 @@ void MyCefClient::OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>
 
 bool MyCefClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool user_gesture, bool is_redirect)
 {
-    //LOG2_I("BrowseRequest: %s", request->GetURL().ToString().c_str());
     //qDebug("\033[33mBrowseRequest: %s\033[0m", request->GetURL().ToString().c_str());
     // true取消导航，false继续
     return false;
@@ -88,7 +85,7 @@ void MyCefClient::OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFr
 {
     QString qUrl = url.ToString().c_str();
     qDebug("\033[36mOnAddressChange: %s\033[0m", url.ToString().c_str());
-
+    emit addressChanged(qUrl);
     m_lastUrl = qUrl;
 }
 
@@ -140,43 +137,6 @@ void MyCefClient::reload()
     }
 }
 
-/**
- * @brief 解析JS消息，约定消息格式为：{"method": "js_method_name", "params": {...}, "id": 123}
- */
-bool MyCefClient::parseJsMsg(const QByteArray &bytes, QString &method, QJsonValue &params, int &id)
-{
-    QJsonParseError json_error;
-    QJsonDocument doc = QJsonDocument::fromJson(bytes, &json_error);
-    if (json_error.error != QJsonParseError::NoError)
-    {
-        qCritical() << "ParseError:" << json_error.errorString();
-        qCritical().noquote() << "Data:" << bytes;
-        return false;
-    }
-
-    QJsonObject obj = doc.object();
-    QJsonValue value;
-    bool bRet = false;
-    do
-    {
-        value = obj.value("method");
-        if (!value.isString())
-            break;
-        method = value.toString();
-
-        params = obj.value("params");
-
-        value = obj.value("id");
-        if (!value.isDouble())
-            break;
-        id = value.toInt();
-
-        bRet = true;
-    } while (0);
-
-    return bRet;
-}
-
 void MyCefClient::closeBrowser()
 {
     // 获取 UI 线程的 task runner 并 post
@@ -197,57 +157,32 @@ void MyCefClient::closeBrowser()
 bool MyCefClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source_process, CefRefPtr<CefProcessMessage> message)
 {
     const std::string message_name = message->GetName();
-	CefRefPtr<CefListValue> args = message->GetArgumentList();
+    CefRefPtr<CefListValue> args = message->GetArgumentList();
 
-	if (message_name == "msg_js_to_cpp")
-	{
-		if (args->GetSize() > 0)
-		{
+    if (message_name == "msg_js_to_cpp")
+    {
+        if (args->GetSize() > 0)
+        {
             std::string data_from_js = args->GetString(0).ToString();
-            qDebug("JS → C++: %s %s", message_name.c_str(), data_from_js.c_str());
+            qDebug("JS -> C++: %s %s", message_name.c_str(), data_from_js.c_str());
 
             QByteArray bytes = QByteArray::fromStdString(data_from_js);
-            QString method;
-            QJsonValue params;
-            int id = 0;
-            bool ret = parseJsMsg(bytes, method, params, id);
-            if (!ret)
-            {
-                return false;
-            }
-
-            if (method.startsWith("js_"))
-            {
-                emit sigJsCommonMsg(method, params);
-            }
-            else
-            {
-                qDebug("method[%s] not suppoerted!", method.toStdString().c_str());
-            }
-		}
-		return true;
-	}
-	return false;
+            emit sigJsCommonMsg(bytes);
+        }
+        return true;
+    }
+    return false;
 }
 
 // 发送消息到JS
-void MyCefClient::SendMessageToJS(const QString &method, const QJsonValue &param)
+void MyCefClient::SendMessageToJS(const QByteArray &message)
 {
-	if (m_browser)
-	{
-        // 构造消息
-        static int id = 1;
-        QJsonObject messageObj;
-        messageObj["method"] = method;
-        messageObj["params"] = param;
-        messageObj["id"] = id++;
-        QJsonDocument doc(messageObj);
-        QByteArray message = doc.toJson(QJsonDocument::Compact);
+    if (m_browser)
+    {
+        // 执行JavaScript代码
+        std::string js = "if (window.receiveFromCpp) window.receiveFromCpp('" + message.toStdString() + "')";
+        m_browser->GetMainFrame()->ExecuteJavaScript(js, m_browser->GetMainFrame()->GetURL(), 0);
 
-		// 直接执行JavaScript代码
-		std::string js = "if (window.receiveFromCpp) window.receiveFromCpp('" + message.toStdString() + "')";
-		m_browser->GetMainFrame()->ExecuteJavaScript(js, m_browser->GetMainFrame()->GetURL(), 0);
-
-		qDebug().noquote() << "C++ → JS:" << message;
-	}
+        qDebug().noquote() << "C++ -> JS:" << message;
+    }
 }

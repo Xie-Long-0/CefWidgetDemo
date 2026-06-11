@@ -126,15 +126,22 @@
     <ClCompile Include="CefWidgetDemo.cpp" />
     <ClCompile Include="core\MyCefApp.cpp" />
     <ClCompile Include="core\MyCefClient.cpp" />
+    <ClCompile Include="core\MyCefDragAndDropUtils.cpp" />
+    <ClCompile Include="core\MyCefMenuBuilder.cpp" />
     <ClCompile Include="core\MyCefRenderHandler.cpp" />
     <ClCompile Include="core\MyCefView.cpp" />
     <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="core\MyCefApp.h" />
+    <ClInclude Include="core\MyCefDragAndDropUtils.h" />
+    <ClInclude Include="core\MyCefMenuBuilder.h" />
     <ClInclude Include="core\MyCefRenderHandler.h" />
     <QtMoc Include="core\MyCefView.h" />
     <QtMoc Include="core\MyCefClient.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="cpp.hint" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Condition="Exists('$(QtMsBuild)\qt.targets')">

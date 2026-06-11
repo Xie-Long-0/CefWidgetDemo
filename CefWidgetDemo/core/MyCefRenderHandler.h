@@ -1,5 +1,7 @@
 #pragma once
 #include "include/cef_render_handler.h"
+#include "include/cef_context_menu_handler.h"
+#include "include/cef_focus_handler.h"
 #include <QMetaObject>
 #include <QApplication>
 #include <QEventLoop>
@@ -10,6 +12,8 @@
 class MyCefView;
 
 class MyCefRenderHandler : public CefRenderHandler
+    , public CefContextMenuHandler
+    , public CefFocusHandler
 {
     IMPLEMENT_REFCOUNTING(MyCefRenderHandler);
 
@@ -26,6 +30,17 @@ public:
     void OnPopupSize(CefRefPtr<CefBrowser> browser, const CefRect &rect) override;
     void OnImeCompositionRangeChanged(CefRefPtr<CefBrowser> browser, const CefRange &selected_range, const RectList &character_bounds) override;
     void OnVirtualKeyboardRequested(CefRefPtr<CefBrowser> browser, TextInputMode input_mode) override;
+    bool StartDragging(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDragData> drag_data, DragOperationsMask allowed_ops, int x, int y) override;
+    void UpdateDragCursor(CefRefPtr<CefBrowser> browser, DragOperation operation) override;
+
+    void OnBeforeContextMenu(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefContextMenuParams> params, CefRefPtr<CefMenuModel> model) override;
+    bool RunContextMenu(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefContextMenuParams> params, CefRefPtr<CefMenuModel> model, CefRefPtr<CefRunContextMenuCallback> callback) override;
+    bool OnContextMenuCommand(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefContextMenuParams> params, int command_id, EventFlags event_flags) override;
+    void OnContextMenuDismissed(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) override;
+
+    void OnTakeFocus(CefRefPtr<CefBrowser> browser, bool next) override;
+    void OnGotFocus(CefRefPtr<CefBrowser> browser) override;
+
     void render();
 
     void updatePopupVisibility(bool visible)

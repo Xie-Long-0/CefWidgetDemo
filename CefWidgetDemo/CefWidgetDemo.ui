@@ -43,6 +43,36 @@
        <verstretch>0</verstretch>
       </sizepolicy>
      </property>
+     <property name="styleSheet">
+      <string notr="true">QMenu {
+    background: #CCC;
+    border: 1px solid black;
+    border-radius: 4px;
+}
+
+QMenu::item {
+    color: #000;
+    background: transparent;
+    margin: 2px;
+    padding: 2px 10px;
+    height: 26px;
+}
+
+QMenu::item:selected,
+QMenu::item:hover {
+    background-color: #35A321;
+}
+
+QMenu::item:disabled {
+    color: #AAA;
+}
+
+QMenu::separator {
+    height: 1px;
+    background: gray;
+    margin: 2px 8px;
+}</string>
+     </property>
      <layout class="QVBoxLayout" name="vLayout">
       <property name="spacing">
        <number>0</number>

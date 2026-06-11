@@ -44,6 +44,12 @@
     <ClCompile Include="core\MyCefView.cpp">
       <Filter>core</Filter>
     </ClCompile>
+    <ClCompile Include="core\MyCefDragAndDropUtils.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
+    <ClCompile Include="core\MyCefMenuBuilder.cpp">
+      <Filter>core</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <QtMoc Include="CefWidgetDemo.h">
@@ -68,5 +74,14 @@
     <ClInclude Include="core\MyCefRenderHandler.h">
       <Filter>core</Filter>
     </ClInclude>
+    <ClInclude Include="core\MyCefDragAndDropUtils.h">
+      <Filter>core</Filter>
+    </ClInclude>
+    <ClInclude Include="core\MyCefMenuBuilder.h">
+      <Filter>core</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="cpp.hint" />
   </ItemGroup>
 </Project>

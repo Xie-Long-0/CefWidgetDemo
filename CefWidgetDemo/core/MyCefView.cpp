@@ -2,20 +2,31 @@
 #include <QApplication>
 #include <QPainter>
 #include <QInputMethodEvent>
+#include <QContextMenuEvent>
+#include <QDrag>
+#include <QDebug>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QJsonParseError>
+#include "MyCefDragAndDropUtils.h"
 
-MyCefView::MyCefView(QWidget *parent)
+MyCefView::MyCefView(MyCef::ClientID id, QWidget *parent)
     : QWidget(parent)
+    , m_id(id)
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
     setAttribute(Qt::WA_NoSystemBackground);
+    setAttribute(Qt::WA_AcceptTouchEvents);
+    setAttribute(Qt::WA_InputMethodEnabled);
 
     // track mouse
     setMouseTracking(true);
+    setAcceptDrops(true);
 
     // set focus policy
     setFocusPolicy(Qt::WheelFocus);
     m_renderHandler = new MyCefRenderHandler(this);
-    m_client = new MyCefClient(MyCef::ClientID::General, m_renderHandler);
+    m_client = new MyCefClient(id, m_renderHandler);
 
     init();
 }
@@ -35,31 +46,39 @@ void MyCefView::init()
     // 将 CEF 作为 Qt 窗口子窗口
     CefWindowInfo window_info;
     window_info.SetAsWindowless(nullptr);
+    window_info.windowless_rendering_enabled = 1;
 
     CefBrowserHost::CreateBrowser(window_info, m_client, "", bsettings, nullptr, nullptr);
 
     connect(m_client, &MyCefClient::browserCreated, this, [=] {
-        if (m_autoLoad)
-        {
-            m_client->reload();
-        }
+        m_client->getBrowser()->GetHost()->WasHidden(!this->isVisible());
+        m_client->getBrowser()->GetHost()->WasResized();
+        emit browserCreated();
         });
+    connect(m_client, &MyCefClient::browserClosed, this, &MyCefView::browserClosed);
+    connect(m_client, &MyCefClient::loadFinished, this, &MyCefView::loadFinished);
+    connect(m_client, &MyCefClient::sigJsCommonMsg, this, &MyCefView::onReceiveJsCommonMsg);
+    connect(m_client, &MyCefClient::addressChanged, this, &MyCefView::addressChanged);
     connect(m_client, &MyCefClient::popupWindowOpen, this, [=](const QString &url) {
-        //onLoadUrl(url); // 直接在当前浏览器加载新 URL
+        //loadUrl(url, {}); // 直接在当前浏览器加载新 URL
         emit popupWindowOpen(url); // 通知外部打开新窗口
         });
-}
-
-void MyCefView::onLoadUrl(const QString & url)
-{
-    QMap<QByteArray, QByteArray> headers;
-    m_client->setLoadUrl(url, headers);
-    m_client->reload();
 }
 
 void MyCefView::uninit()
 {
     m_client->closeBrowser();
+}
+
+void MyCefView::loadUrl(const QString &url, const QMap<QByteArray, QByteArray> &headers)
+{
+    m_client->setLoadUrl(url, headers);
+    m_client->reload();
+}
+
+void MyCefView::reloadPage()
+{
+    m_client->reload();
 }
 
 void MyCefView::onOsrImeCursorRectChanged(const QRect &rect)
@@ -72,6 +91,176 @@ void MyCefView::onOsrImeCursorRectChanged(const QRect &rect)
     }
 }
 
+void MyCefView::onStartDragging(CefRefPtr<CefDragData> &dragData, CefRenderHandler::DragOperationsMask allowedOps)
+{
+    Qt::DropAction dropAction = Qt::IgnoreAction;
+
+    // create drag
+    if (QMimeData *mimeData = CreateQMimeDataFromCefDragData(*dragData))
+    {
+        QDrag drag(this);
+        drag.setMimeData(mimeData);
+
+        CefRefPtr<CefImage> image = dragData->GetImage();
+        if (image)
+        {
+            int w = 0;
+            int h = 0;
+            if (auto pngData = image->GetAsPNG(1.0, true, w, h))
+            {
+                QPixmap pixmap;
+#if CEF_VERSION_MAJOR >= 119
+                pixmap.loadFromData((const uchar *)(pngData->GetRawData()), (int)(pngData->GetSize()));
+#else
+                std::vector<uchar> buffer(pngData->GetSize());
+                pngData->GetData(buffer.data(), buffer.size(), 0);
+                pixmap.loadFromData(buffer.data(), static_cast<uint>(buffer.size()));
+#endif
+                pixmap.setDevicePixelRatio(1.0);
+                drag.setPixmap(pixmap);
+            }
+
+            CefPoint hotspot = dragData->GetImageHotspot();
+            drag.setHotSpot(QPoint(hotspot.x, hotspot.y));
+        }
+
+        // execute dragging
+        osr.allowedDragOperations_ = MapCefDragOperationToQDropAction(allowedOps);
+        dropAction = drag.exec(static_cast<Qt::DropActions>(osr.allowedDragOperations_), Qt::CopyAction);
+    }
+
+    auto pCefBrowser_ = m_client->getBrowser();
+    // notify cef that the drag ends
+    if (pCefBrowser_)
+    {
+        CefRefPtr<CefBrowserHost> host = pCefBrowser_->GetHost();
+        if (host)
+        {
+            auto result = MapQDropActionToCefDragOperation(dropAction);
+            auto cursor = mapFromGlobal(QCursor::pos());
+            host->DragSourceEndedAt(cursor.x(), cursor.y(), result);
+            host->DragSourceSystemDragEnded();
+        }
+    }
+}
+
+void MyCefView::onUpdateDragCursor(CefRenderHandler::DragOperationsMask allowedOps)
+{
+    osr.allowedDragOperations_ = MapCefDragOperationToQDropAction(allowedOps);
+}
+
+void MyCefView::onBeforeCefContextMenu(const MenuBuilder::MenuData &data)
+{
+    // clear previous context menu
+    if (osr.contextMenu_)
+    {
+        osr.contextMenu_->close();
+        osr.contextMenu_->deleteLater();
+        osr.contextMenu_ = nullptr;
+    }
+
+    // create context menu
+    osr.contextMenu_ = new QMenu(this);
+    osr.contextMenu_->setAttribute(Qt::WA_DeleteOnClose);
+
+    // connect context menu signals
+    connect(osr.contextMenu_, &QMenu::triggered, this, &MyCefView::onContextMenuTriggered);
+    connect(osr.contextMenu_, &QMenu::destroyed, this, &MyCefView::onContextMenuDestroyed);
+
+    // build menu from data
+    MenuBuilder::BuildQtMenuFromMenuData(osr.contextMenu_, data);
+}
+
+void MyCefView::onRunCefContextMenu(const QPoint &pos, CefRefPtr<CefRunContextMenuCallback> callback)
+{
+    osr.contextMenuCallback_ = callback;
+    // show context menu
+    osr.isShowingContextMenu_ = true;
+#if QT_VERSION < QT_VERSION_CHECK(6, 4, 0)
+    QContextMenuEvent *e = new QContextMenuEvent(QContextMenuEvent::Other, pos);
+#else
+    QPoint globalPos = this->mapToGlobal(pos);
+    QContextMenuEvent *e = new QContextMenuEvent(QContextMenuEvent::Other, pos, globalPos, QGuiApplication::keyboardModifiers());
+#endif
+    qApp->sendEvent(this, e);
+}
+
+void MyCefView::onCefContextMenuDismissed()
+{
+    osr.contextMenuCallback_ = nullptr;
+}
+
+void MyCefView::onCefWindowLostTabFocus(bool next)
+{
+    auto reason = next ? Qt::TabFocusReason : Qt::BacktabFocusReason;
+    auto widget = next ? this->nextInFocusChain() : this->previousInFocusChain();
+
+    // find correct widget
+    while (widget && 0 == (widget->focusPolicy() & Qt::TabFocus))
+    {
+        widget = next ? widget->nextInFocusChain() : widget->previousInFocusChain();
+    }
+
+    if (widget)
+    {
+        // TO-DO bug: this does not work on Linux(X11), need to find a workaround
+        widget->window()->raise();
+        widget->setFocus(reason);
+        widget->activateWindow();
+    }
+
+    osr.hasCefGotFocus_ = false;
+}
+
+void MyCefView::onCefWindowGotFocus()
+{
+    qDebug() << "----- " << this << "::onCefWindowGotFocus()";
+
+    // update CEF focus status
+    osr.hasCefGotFocus_ = true;
+
+    // sync focus status
+    if (!hasFocus())
+    {
+        setFocus();
+    }
+}
+
+void MyCefView::sendMessageToJS(const QString &method, const QJsonValue &param)
+{
+    // 构造消息
+    static int id = 1;
+    QJsonObject messageObj;
+    messageObj["method"] = method;
+    messageObj["params"] = param;
+    messageObj["id"] = id++;
+    QJsonDocument doc(messageObj);
+    QByteArray message = doc.toJson(QJsonDocument::Compact);
+
+    m_client->SendMessageToJS(message);
+}
+
+void MyCefView::onReceiveJsCommonMsg(const QByteArray &message)
+{
+    QString method;
+    QJsonValue params;
+    int id = 0;
+    bool ret = parseJsMsg(message, method, params, id);
+    if (!ret)
+    {
+        return;
+    }
+
+    if (method.startsWith("js_"))
+    {
+        emit sigJsCommonMsg(method, params);
+    }
+    else
+    {
+        qWarning() << "method not suppoerted:" << method.toStdString().c_str();
+    }
+}
+
 void MyCefView::paintEvent(QPaintEvent *e)
 {
     if (!m_image.isNull())
@@ -81,7 +270,7 @@ void MyCefView::paintEvent(QPaintEvent *e)
     }
 }
 
-void MyCefView::resizeEvent(QResizeEvent * e)
+void MyCefView::resizeEvent(QResizeEvent *e)
 {
     QWidget::resizeEvent(e);
     if (m_client->getBrowser())
@@ -92,27 +281,26 @@ void MyCefView::resizeEvent(QResizeEvent * e)
     }
 }
 
-void MyCefView::focusInEvent(QFocusEvent * e)
+void MyCefView::focusInEvent(QFocusEvent *e)
 {
     QWidget::focusInEvent(e);
     if (!osr.hasCefGotFocus_)
     {
         m_client->getBrowser()->GetHost()->SetFocus(true);
-        osr.hasCefGotFocus_ = true;
+        QGuiApplication::inputMethod()->update(Qt::ImEnabled);
     }
 }
 
-void MyCefView::focusOutEvent(QFocusEvent * e)
+void MyCefView::focusOutEvent(QFocusEvent *e)
 {
     QWidget::focusOutEvent(e);
     if (osr.isShowingContextMenu_)
     {
         return;
     }
-    osr.hasCefGotFocus_ = false;
 }
 
-void MyCefView::wheelEvent(QWheelEvent * e)
+void MyCefView::wheelEvent(QWheelEvent *e)
 {
     auto p = e->pos();
     auto d = e->angleDelta();
@@ -145,7 +333,11 @@ void MyCefView::wheelEvent(QWheelEvent * e)
 
 QVariant MyCefView::inputMethodQuery(Qt::InputMethodQuery query) const
 {
-    if (query == Qt::ImCursorRectangle)
+    if (query == Qt::ImEnabled)
+    {
+        return true;
+    }
+    else if (query == Qt::ImCursorRectangle)
     {
         // 返回输入法光标位置
         QVariant cursorRect = osr.imeCursorRect_;
@@ -189,11 +381,47 @@ bool MyCefView::event(QEvent *e)
         QMouseEvent *qe = static_cast<QMouseEvent *>(e);
         onViewMouseEvent(qe);
     } break;
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    {
+        QTouchEvent *touch = static_cast<QTouchEvent *>(e);
+        if (touch->touchPoints().size() < 2)
+            return false;
+
+        onTouchEvent(touch);
+        return true;
+    }
     case QEvent::Leave:
     {
         QPoint mousePos = QCursor::pos();
         QMouseEvent moveEvent(QEvent::MouseMove, mousePos, mousePos, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
         onViewMouseEvent(&moveEvent);
+    } break;
+    case QEvent::ContextMenu:
+    {
+        QContextMenuEvent *me = static_cast<QContextMenuEvent *>(e);
+        onContextMenuEvent(me);
+    } break;
+    case QEvent::DragEnter:
+    {
+        QDragEnterEvent *qe = static_cast<QDragEnterEvent *>(e);
+        onDragEnterEvent(qe);
+    } break;
+    case QEvent::DragMove:
+    {
+        QDragMoveEvent *qe = static_cast<QDragMoveEvent *>(e);
+        onDragMoveEvent(qe);
+    } break;
+    case QEvent::DragLeave:
+    {
+        QDragLeaveEvent *qe = static_cast<QDragLeaveEvent *>(e);
+        onDragLeaveEvent(qe);
+    } break;
+    case QEvent::Drop:
+    {
+        QDropEvent *qe = static_cast<QDropEvent *>(e);
+        onDropEvent(qe);
     } break;
 
     default:
@@ -265,8 +493,7 @@ void MyCefView::onViewInputMethodEvent(QInputMethodEvent *e)
     }
 }
 
-static uint32_t
-winGetKeyboardModifiers(QKeyEvent *qe)
+static uint32_t winGetKeyboardModifiers(QKeyEvent *qe)
 {
     auto cm = 0;
     auto m = qe->modifiers();
@@ -351,6 +578,7 @@ void MyCefView::onViewKeyEvent(QKeyEvent *e)
     auto pCefBrowser_ = m_client->getBrowser();
     CefKeyEvent ce;
     ce.windows_key_code = e->nativeVirtualKey();
+    ce.native_key_code = e->nativeScanCode();
     ce.modifiers = winGetKeyboardModifiers(e);
 
     if (ce.modifiers & EVENTFLAG_ALT_DOWN)
@@ -379,7 +607,7 @@ void MyCefView::onViewKeyEvent(QKeyEvent *e)
     }
 }
 
-void MyCefView::onViewMouseEvent(QMouseEvent * e)
+void MyCefView::onViewMouseEvent(QMouseEvent *e)
 {
     auto pCefBrowser_ = m_client->getBrowser();
     if (!pCefBrowser_)
@@ -437,4 +665,232 @@ void MyCefView::onViewMouseEvent(QMouseEvent * e)
         // if the release was generated right after a popup, we must discard it
         pCefBrowser_->GetHost()->SendMouseClickEvent(ce, mbt, true, 1);
     }
+}
+
+void MyCefView::onTouchEvent(QTouchEvent *e)
+{
+    auto pCefBrowser_ = m_client->getBrowser();
+    if (!pCefBrowser_)
+        return;
+
+    const auto &points = e->touchPoints();
+
+    for (const auto &p : points)
+    {
+        CefTouchEvent cef_event;
+
+        cef_event.x = static_cast<float>(p.pos().x());
+        cef_event.y = static_cast<float>(p.pos().y());
+
+        cef_event.id = p.id();
+
+        cef_event.radius_x = 0;
+        cef_event.radius_y = 0;
+        cef_event.rotation_angle = 0;
+        cef_event.pressure = 1.0f;
+
+        switch (p.state())
+        {
+        case Qt::TouchPointState::TouchPointPressed:
+            cef_event.type = CEF_TET_PRESSED;
+            break;
+
+        case Qt::TouchPointState::TouchPointMoved:
+            cef_event.type = CEF_TET_MOVED;
+            break;
+
+        case Qt::TouchPointState::TouchPointReleased:
+            cef_event.type = CEF_TET_RELEASED;
+            break;
+
+        default:
+            continue;
+        }
+
+        cef_event.modifiers = EVENTFLAG_NONE;
+
+        pCefBrowser_->GetHost()->SendTouchEvent(cef_event);
+    }
+}
+
+void MyCefView::onDragEnterEvent(QDragEnterEvent *e)
+{
+    auto pCefBrowser_ = m_client->getBrowser();
+    if (pCefBrowser_ && pCefBrowser_->GetHost())
+    {
+        osr.allowedDragOperations_ = 0;
+
+        CefRefPtr<CefDragData> dragData = CreateCefDragDataFromQMimeData(*(e->mimeData()));
+
+        CefMouseEvent ce;
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        auto b = e->mouseButtons();
+        auto m = e->keyboardModifiers();
+        ce.x = e->pos().x();
+        ce.y = e->pos().y();
+#else
+        auto b = e->buttons();
+        auto m = e->modifiers();
+        ce.x = e->position().x();
+        ce.y = e->position().y();
+#endif
+        ce.modifiers |= m & Qt::ControlModifier ? EVENTFLAG_CONTROL_DOWN : 0;
+        ce.modifiers |= m & Qt::ShiftModifier ? EVENTFLAG_SHIFT_DOWN : 0;
+        ce.modifiers |= m & Qt::AltModifier ? EVENTFLAG_ALT_DOWN : 0;
+        ce.modifiers |= b & Qt::LeftButton ? EVENTFLAG_LEFT_MOUSE_BUTTON : 0;
+        ce.modifiers |= b & Qt::RightButton ? EVENTFLAG_RIGHT_MOUSE_BUTTON : 0;
+        ce.modifiers |= b & Qt::MiddleButton ? EVENTFLAG_MIDDLE_MOUSE_BUTTON : 0;
+
+        auto proposedAction = e->proposedAction();
+        CefBrowserHost::DragOperationsMask allowedOps = MapQDropActionToCefDragOperation(proposedAction);
+        pCefBrowser_->GetHost()->DragTargetDragEnter(dragData, ce, allowedOps);
+        pCefBrowser_->GetHost()->DragTargetDragOver(ce, allowedOps);
+
+        e->setDropAction(static_cast<Qt::DropAction>(osr.allowedDragOperations_));
+        e->accept();
+    }
+}
+
+void MyCefView::onDragMoveEvent(QDragMoveEvent *e)
+{
+    auto pCefBrowser_ = m_client->getBrowser();
+    if (pCefBrowser_ && pCefBrowser_->GetHost())
+    {
+        CefMouseEvent ce;
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        auto b = e->mouseButtons();
+        auto m = e->keyboardModifiers();
+        ce.x = e->pos().x();
+        ce.y = e->pos().y();
+#else
+        auto b = e->buttons();
+        auto m = e->modifiers();
+        ce.x = e->position().x();
+        ce.y = e->position().y();
+#endif
+        ce.modifiers |= m & Qt::ControlModifier ? EVENTFLAG_CONTROL_DOWN : 0;
+        ce.modifiers |= m & Qt::ShiftModifier ? EVENTFLAG_SHIFT_DOWN : 0;
+        ce.modifiers |= m & Qt::AltModifier ? EVENTFLAG_ALT_DOWN : 0;
+        ce.modifiers |= b & Qt::LeftButton ? EVENTFLAG_LEFT_MOUSE_BUTTON : 0;
+        ce.modifiers |= b & Qt::RightButton ? EVENTFLAG_RIGHT_MOUSE_BUTTON : 0;
+        ce.modifiers |= b & Qt::MiddleButton ? EVENTFLAG_MIDDLE_MOUSE_BUTTON : 0;
+
+        auto proposedAction = e->proposedAction();
+        CefBrowserHost::DragOperationsMask allowedOps = MapQDropActionToCefDragOperation(proposedAction);
+        pCefBrowser_->GetHost()->DragTargetDragOver(ce, allowedOps);
+
+        e->setDropAction(static_cast<Qt::DropAction>(osr.allowedDragOperations_));
+        e->accept();
+    }
+}
+
+void MyCefView::onDragLeaveEvent(QDragLeaveEvent *e)
+{
+    auto pCefBrowser_ = m_client->getBrowser();
+    if (pCefBrowser_ && pCefBrowser_->GetHost())
+    {
+        osr.allowedDragOperations_ = 0;
+
+        pCefBrowser_->GetHost()->DragTargetDragLeave();
+    }
+}
+
+void MyCefView::onDropEvent(QDropEvent *e)
+{
+    auto pCefBrowser_ = m_client->getBrowser();
+    if (pCefBrowser_ && pCefBrowser_->GetHost())
+    {
+        CefMouseEvent ce;
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        auto b = e->mouseButtons();
+        auto m = e->keyboardModifiers();
+        ce.x = e->pos().x();
+        ce.y = e->pos().y();
+#else
+        auto b = e->buttons();
+        auto m = e->modifiers();
+        ce.x = e->position().x();
+        ce.y = e->position().y();
+#endif
+        ce.modifiers |= m & Qt::ControlModifier ? EVENTFLAG_CONTROL_DOWN : 0;
+        ce.modifiers |= m & Qt::ShiftModifier ? EVENTFLAG_SHIFT_DOWN : 0;
+        ce.modifiers |= m & Qt::AltModifier ? EVENTFLAG_ALT_DOWN : 0;
+        ce.modifiers |= b & Qt::LeftButton ? EVENTFLAG_LEFT_MOUSE_BUTTON : 0;
+        ce.modifiers |= b & Qt::RightButton ? EVENTFLAG_RIGHT_MOUSE_BUTTON : 0;
+        ce.modifiers |= b & Qt::MiddleButton ? EVENTFLAG_MIDDLE_MOUSE_BUTTON : 0;
+
+        pCefBrowser_->GetHost()->DragTargetDrop(ce);
+
+        e->acceptProposedAction();
+    }
+}
+
+void MyCefView::onContextMenuEvent(QContextMenuEvent *e)
+{
+    if (osr.isShowingContextMenu_ && osr.contextMenu_)
+    {
+        osr.contextMenu_->popup(mapToGlobal(e->pos()));
+    }
+}
+
+void MyCefView::onContextMenuTriggered(QAction *action)
+{
+    if (action && osr.contextMenuCallback_)
+    {
+        // TO-DO (sheen) retrieve correct event flags
+        auto eventFlags = EVENTFLAG_NONE;
+        auto commandId = action->data().toInt();
+        osr.contextMenuCallback_->Continue(commandId, eventFlags);
+        osr.contextMenuCallback_ = nullptr;
+    }
+}
+
+void MyCefView::onContextMenuDestroyed(QObject *)
+{
+    if (osr.contextMenu_)
+    {
+        osr.contextMenu_ = nullptr;
+    }
+
+    if (osr.contextMenuCallback_)
+    {
+        osr.contextMenuCallback_->Cancel();
+        osr.contextMenuCallback_ = nullptr;
+    }
+
+    osr.isShowingContextMenu_ = false;
+}
+
+bool MyCefView::parseJsMsg(const QByteArray &bytes, QString &method, QJsonValue &params, int &id)
+{
+    QJsonParseError json_error;
+    QJsonDocument doc = QJsonDocument::fromJson(bytes, &json_error);
+    if (json_error.error != QJsonParseError::NoError)
+    {
+        qCritical() << "ParseError:" << json_error.errorString();
+        qCritical().noquote() << "Data:" << bytes;
+        return false;
+    }
+
+    QJsonObject obj = doc.object();
+    QJsonValue value;
+    bool bRet = false;
+    do
+    {
+        value = obj.value("method");
+        if (!value.isString())
+            break;
+        method = value.toString();
+
+        params = obj.value("params");
+
+        value = obj.value("id");
+        if (!value.isDouble())
+            break;
+        id = value.toInt();
+
+        bRet = true;
+    } while (0);
+
+    return bRet;
 }
