@@ -6,6 +6,7 @@
 
 #include "include/cef_client.h"
 #include "include/cef_browser.h"
+#include "include/cef_devtools_message_observer.h"
 #include "MyCefRenderHandler.h"
 
 namespace MyCef {
@@ -14,6 +15,13 @@ enum ClientID
     General,
     ClientID_Max
 };
+};
+
+class MyDevToolsObserver : public CefDevToolsMessageObserver
+{
+    IMPLEMENT_REFCOUNTING(MyDevToolsObserver);
+public:
+    void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser, int message_id, bool success, const void *result, size_t result_size) override;
 };
 
 class MyCefClient : public QObject
@@ -135,6 +143,7 @@ public:
 
 public slots:
     void reload();
+    void getPageSource();
 
 signals:
     void browserCreated();
@@ -147,6 +156,8 @@ signals:
 private:
     CefRefPtr<CefBrowser> m_browser;
     CefRefPtr<MyCefRenderHandler> m_renderHandler;
+    CefRefPtr<CefRegistration> m_devtoolsRegistration;
+    CefRefPtr<MyDevToolsObserver> m_devtoolsObserver;
     QString m_url;
     QString m_lastUrl;
     QMap<QByteArray, QByteArray> m_headers;

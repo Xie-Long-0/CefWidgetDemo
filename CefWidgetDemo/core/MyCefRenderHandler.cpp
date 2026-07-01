@@ -187,6 +187,7 @@ void MyCefRenderHandler::OnBeforeContextMenu(CefRefPtr<CefBrowser> browser, CefR
         return;
     }
     model->AddItem(10, "Dev Tools");
+    model->AddItem(11, "Get Html");
 
     auto menuData = MenuBuilder::CreateMenuDataFromCefMenu(model.get());
     QMetaObject::invokeMethod(m_widget, [=]() {
@@ -218,6 +219,11 @@ bool MyCefRenderHandler::OnContextMenuCommand(CefRefPtr<CefBrowser> browser, Cef
         wi.SetAsPopup(nullptr, "DevTools");
         host->ShowDevTools(wi, host->GetClient(), CefBrowserSettings(), CefPoint());
 
+        return true;
+    }
+    else if (command_id == 11)
+    {
+        m_widget->GetPageSource();
         return true;
     }
     return false;

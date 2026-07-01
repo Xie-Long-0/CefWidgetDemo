@@ -74,7 +74,6 @@ int main(int argc, char *argv[])
 
     while (!cef_app->isCanQuit())
     {
-        CefDoMessageLoopWork();
         app.processEvents();
         QThread::msleep(1);
         qDebug("Do clean CEF loopwork");

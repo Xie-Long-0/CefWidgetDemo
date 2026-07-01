@@ -4,6 +4,10 @@
 #include <QStandardPaths>
 #include <QFileInfo>
 #include <QDesktopServices>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QFileDialog>
 #include "include/wrapper/cef_helpers.h"
 #include "MyCefApp.h"
 
@@ -29,6 +33,29 @@ private:
     IMPLEMENT_REFCOUNTING(MyCefCloseBrowserTask);
 };
 
+static int g_msgId = 10000;
+
+void MyDevToolsObserver::OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser, int message_id, bool success, const void *result, size_t result_size)
+{
+    if (message_id != g_msgId || !success)
+        return;
+
+    QByteArray json(static_cast<const char *>(result), result_size);
+    QJsonObject obj = QJsonDocument::fromJson(json).object();
+    QJsonValue value = obj.value("data");
+
+    QString fileName = QString("/page_%1.mhtml").arg(g_msgId);
+    QString filePath = QFileDialog::getSaveFileName(nullptr, "保存文件", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + fileName,
+        "MHTML files (*.mhtml);;All Files (*.*)");
+    if (filePath.isEmpty())
+        return;
+    QFile file(filePath);
+    file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+    file.write(value.toString().toUtf8());
+
+    file.close();
+}
+
 
 void MyCefClient::OnAfterCreated(CefRefPtr<CefBrowser> browser)
 {
@@ -38,6 +65,9 @@ void MyCefClient::OnAfterCreated(CefRefPtr<CefBrowser> browser)
     m_browser = browser;
     MyCefApp::Instance()->onBrowserChanged(1);
     emit browserCreated();
+
+    m_devtoolsObserver = new MyDevToolsObserver();
+    m_devtoolsRegistration = browser->GetHost()->AddDevToolsMessageObserver(m_devtoolsObserver);
 }
 
 void MyCefClient::OnBeforeClose(CefRefPtr<CefBrowser> browser)
@@ -134,6 +164,21 @@ void MyCefClient::reload()
     if (m_browser)
     {
         m_browser->GetMainFrame()->LoadURL(m_url.toStdString());
+    }
+}
+
+void MyCefClient::getPageSource()
+{
+    if (m_browser)
+    {
+        auto params = CefDictionaryValue::Create();
+
+        params->SetString("format", "mhtml");
+
+        m_browser->GetHost()->ExecuteDevToolsMethod(
+            ++g_msgId,
+            "Page.captureSnapshot",
+            params);
     }
 }
 

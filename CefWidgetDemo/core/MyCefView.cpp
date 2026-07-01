@@ -226,6 +226,11 @@ void MyCefView::onCefWindowGotFocus()
     }
 }
 
+void MyCefView::GetPageSource()
+{
+    m_client->getPageSource();
+}
+
 void MyCefView::sendMessageToJS(const QString &method, const QJsonValue &param)
 {
     // 构造消息

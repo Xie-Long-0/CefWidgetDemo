@@ -61,6 +61,8 @@ public slots:
     void onCefWindowLostTabFocus(bool next);
     void onCefWindowGotFocus();
 
+    void GetPageSource();
+
     // 发送JS消息
     void sendMessageToJS(const QString &method, const QJsonValue &param);
 
