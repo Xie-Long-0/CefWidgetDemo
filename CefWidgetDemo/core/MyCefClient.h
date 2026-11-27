@@ -34,7 +34,7 @@ class MyCefClient : public QObject
     , public CefDownloadHandler
 {
     Q_OBJECT
-        IMPLEMENT_REFCOUNTING(MyCefClient);
+    IMPLEMENT_REFCOUNTING(MyCefClient);
 
 public:
     MyCefClient(MyCef::ClientID id, CefRefPtr<MyCefRenderHandler> renderHandler)
@@ -96,8 +96,8 @@ public:
     {
         // 直接在当前浏览器加载新 URL
         //browser->GetMainFrame()->LoadURL(target_url);
-        // true 表示阻止 CEF 创建新窗口
         emit popupWindowOpen(QString(target_url.ToString().c_str()));
+        //返回 true 表示阻止 CEF 创建新窗口
         return true;
     }
 
@@ -127,6 +127,11 @@ public:
         return m_browser;
     }
 
+    QString getLastUrl() const
+    {
+        return m_lastUrl;
+    }
+
     void closeBrowser();
 
     void setLoadUrl(const QString &url, const QMap<QByteArray, QByteArray> &headers = {})
@@ -152,6 +157,7 @@ signals:
     void sigJsCommonMsg(const QByteArray &message);
     void popupWindowOpen(const QString &url);
     void addressChanged(const QString &url);
+    void sigFocusedNodeChanged(bool is_editable);
 
 private:
     CefRefPtr<CefBrowser> m_browser;

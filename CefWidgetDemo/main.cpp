@@ -35,21 +35,17 @@ int main(int argc, char *argv[])
     if (dir.mkpath("log/cef"))
     {
         dir.cd("log/cef");
-        QString cefLogFile = dir.absolutePath() + QDate::currentDate().toString("'/console'_yyMMdd'.log'");
+        QString cefLogFile = dir.absolutePath() + QDate::currentDate().toString("'/console'_yyyyMMdd'.log'");
         CefString(&csetting.log_file).FromString(cefLogFile.toStdString());
     }
     CefString(&csetting.locale) = "zh_CN";
 
     if (!CefInitialize(main_args, csetting, cef_app, nullptr))
     {
+        qCritical() << "Failed to initialize CEF";
+        CefShutdown();
         return -2;
     }
-
-    CefRefPtr<CefCommandLine> cmd = CefCommandLine::GetGlobalCommandLine();
-    cmd->AppendSwitch("disable-web-security");
-    cmd->AppendSwitch("allow-running-insecure-content");
-    cmd->AppendSwitch("allow-file-access-from-files");
-    cmd->AppendSwitch("allow-cross-origin-auth-prompt");
 
     QApplication app(argc, argv);
 
@@ -72,7 +68,8 @@ int main(int argc, char *argv[])
     exit_code = app.exec();
     w->deleteLater();
 
-    while (!cef_app->isCanQuit())
+    int i = 10;
+    while (!cef_app->isCanQuit() && --i != 0)
     {
         app.processEvents();
         QThread::msleep(1);

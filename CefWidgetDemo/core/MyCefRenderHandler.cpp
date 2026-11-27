@@ -13,15 +13,13 @@ MyCefRenderHandler::MyCefRenderHandler(MyCefView *widget)
 void MyCefRenderHandler::OnPaint(CefRefPtr<CefBrowser> browser, PaintElementType type, const RectList &dirtyRects, const void *buffer, int width, int height)
 {
     // create image wrapper
-    QImage frame(
-        static_cast<const uchar *>(buffer),
+    QImage frame = QImage(static_cast<const uchar *>(buffer),
         width,
         height,
-        width * 4,
-        QImage::Format_ARGB32_Premultiplied);
+        QImage::Format_ARGB32);
 
     // ref target image
-    QImage targetImage = frame.copy();
+    QImage targetImage;
     if (PET_VIEW == type)
     {
         targetImage = m_cefViewImage;
@@ -62,12 +60,12 @@ void MyCefRenderHandler::OnPaint(CefRefPtr<CefBrowser> browser, PaintElementType
     // ref target image
     if (PET_VIEW == type)
     {
-        //QMutexLocker locker(&m_cefViewLock);
+        QMutexLocker locker(&m_cefViewLock);
         m_cefViewImage = targetImage;
     }
     else if (PET_POPUP == type)
     {
-        //QMutexLocker locker(&m_cefPopupLock);
+        QMutexLocker locker(&m_cefPopupLock);
         m_cefPopupImage = targetImage;
     }
     else
@@ -77,10 +75,8 @@ void MyCefRenderHandler::OnPaint(CefRefPtr<CefBrowser> browser, PaintElementType
 
     if (m_widget)
     {
-        QMetaObject::invokeMethod(
-            m_widget,
-            [this, targetImage]() {
-                m_widget->updateImage(targetImage);
+        QMetaObject::invokeMethod(m_widget, [this]() {
+            m_widget->update();
             },
             Qt::QueuedConnection);
     }

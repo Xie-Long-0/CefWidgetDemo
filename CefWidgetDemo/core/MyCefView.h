@@ -3,6 +3,7 @@
 #include <QWidget>
 #include <QMenu>
 #include <QImage>
+#include <QTouchEvent>
 
 #include "MyCefClient.h"
 #include "MyCefRenderHandler.h"
@@ -10,8 +11,9 @@
 
 class MyCefView : public QWidget
 {
-    Q_OBJECT;
+    Q_OBJECT
 
+private:
     struct OsrPrivateData
     {
         // allowed drag operations
@@ -41,14 +43,16 @@ public:
     MyCefView(MyCef::ClientID id, QWidget *parent = nullptr);
     ~MyCefView();
 
+    QString getLastUrl() const
+    {
+        if (m_client)
+            return m_client->getLastUrl();
+        return QString();
+    }
+
 public slots:
     void init();
     void uninit();
-    void updateImage(const QImage &image)
-    {
-        m_image = image;
-        update();
-    }
     void loadUrl(const QString &url, const QMap<QByteArray, QByteArray> &headers = {});
     void reloadPage();
 
@@ -91,6 +95,7 @@ private:
     void onContextMenuEvent(QContextMenuEvent *e);
     void onContextMenuTriggered(QAction *act);
     void onContextMenuDestroyed(QObject *);
+    void onCefInputStateChanged(bool editable);
 
     /**
      * @brief 解析JS消息，约定消息格式为：{"method": "js_method_name", "params": {...}, "id": 123}
@@ -108,6 +113,5 @@ signals:
 private:
     CefRefPtr<MyCefClient> m_client;
     CefRefPtr<MyCefRenderHandler> m_renderHandler;
-    QImage m_image;
     MyCef::ClientID m_id;
 };

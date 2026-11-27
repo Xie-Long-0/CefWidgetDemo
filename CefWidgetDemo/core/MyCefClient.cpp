@@ -83,30 +83,30 @@ void MyCefClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser, bool isLoa
 {
     if (!isLoading)
     {
-        qDebug() << "\033[33mLoadingState:" << isLoading << canGoBack << canGoForward << "\033[0m";
+        qDebug() << "LoadingState: isLoading=" << isLoading << ", canGoBack=" << canGoBack << ", canGoForward=" << canGoForward;
         emit loadFinished(true);
     }
 }
 
 void MyCefClient::OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType transition_type)
 {
-    qDebug() << "\033[32mLoadStart:" << frame->GetURL().ToString().c_str() << QString::number(transition_type, 16) << "\033[0m";
+    qDebug() << "LoadStart:" << frame->GetURL().ToString().c_str() << QString::number(transition_type, 16);
 }
 
 void MyCefClient::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int httpStatusCode)
 {
-    qDebug() << "\033[32mLoadEnd:" << frame->GetURL().ToString().c_str() << httpStatusCode << "\033[0m";
+    qDebug("LoadEnd: %s httpstatus: %d", frame->GetURL().ToString().c_str(), httpStatusCode);
 }
 
 void MyCefClient::OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, ErrorCode errorCode, const CefString &errorText, const CefString &failedUrl)
 {
-    qDebug() << "\033[31mLoadError:" << failedUrl.ToString().c_str() << errorText.ToString().c_str() << "\033[0m";
+    qWarning("LoadError: %s, %s", failedUrl.ToString().c_str(), errorText.ToString().c_str());
     emit loadFinished(false);
 }
 
 bool MyCefClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool user_gesture, bool is_redirect)
 {
-    //qDebug("\033[33mBrowseRequest: %s\033[0m", request->GetURL().ToString().c_str());
+    qDebug("BrowseRequest: %s", request->GetURL().ToString().c_str());
     // true取消导航，false继续
     return false;
 }
@@ -114,7 +114,7 @@ bool MyCefClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFra
 void MyCefClient::OnAddressChange(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, const CefString &url)
 {
     QString qUrl = url.ToString().c_str();
-    qDebug("\033[36mOnAddressChange: %s\033[0m", url.ToString().c_str());
+    qDebug("OnAddressChange: %s", url.ToString().c_str());
     emit addressChanged(qUrl);
     m_lastUrl = qUrl;
 }

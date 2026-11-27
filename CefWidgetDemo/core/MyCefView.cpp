@@ -17,7 +17,6 @@ MyCefView::MyCefView(MyCef::ClientID id, QWidget *parent)
     setAttribute(Qt::WA_OpaquePaintEvent);
     setAttribute(Qt::WA_NoSystemBackground);
     setAttribute(Qt::WA_AcceptTouchEvents);
-    setAttribute(Qt::WA_InputMethodEnabled);
 
     // track mouse
     setMouseTracking(true);
@@ -41,7 +40,7 @@ void MyCefView::init()
     CefString(&bsettings.default_encoding) = "UTF-8";
     // 设置背景颜色（ARGB）
     bsettings.background_color = CefColorSetARGB(255, 30, 30, 30);
-    bsettings.windowless_frame_rate = 60;
+    bsettings.windowless_frame_rate = 30;
 
     // 将 CEF 作为 Qt 窗口子窗口
     CefWindowInfo window_info;
@@ -63,6 +62,7 @@ void MyCefView::init()
         //loadUrl(url, {}); // 直接在当前浏览器加载新 URL
         emit popupWindowOpen(url); // 通知外部打开新窗口
         });
+    connect(m_client, &MyCefClient::sigFocusedNodeChanged, this, &MyCefView::onCefInputStateChanged, Qt::QueuedConnection);
 }
 
 void MyCefView::uninit()
@@ -268,11 +268,7 @@ void MyCefView::onReceiveJsCommonMsg(const QByteArray &message)
 
 void MyCefView::paintEvent(QPaintEvent *e)
 {
-    if (!m_image.isNull())
-    {
-        QPainter p(this);
-        p.drawImage(0, 0, m_image);
-    }
+    m_renderHandler->render();
 }
 
 void MyCefView::resizeEvent(QResizeEvent *e)
@@ -292,7 +288,6 @@ void MyCefView::focusInEvent(QFocusEvent *e)
     if (!osr.hasCefGotFocus_)
     {
         m_client->getBrowser()->GetHost()->SetFocus(true);
-        QGuiApplication::inputMethod()->update(Qt::ImEnabled);
     }
 }
 
@@ -617,6 +612,7 @@ void MyCefView::onViewMouseEvent(QMouseEvent *e)
     auto pCefBrowser_ = m_client->getBrowser();
     if (!pCefBrowser_)
         return;
+
     auto b = e->buttons();
     auto m = e->modifiers();
 
@@ -864,6 +860,11 @@ void MyCefView::onContextMenuDestroyed(QObject *)
     }
 
     osr.isShowingContextMenu_ = false;
+}
+
+void MyCefView::onCefInputStateChanged(bool editable)
+{
+    setAttribute(Qt::WA_InputMethodEnabled, editable);
 }
 
 bool MyCefView::parseJsMsg(const QByteArray &bytes, QString &method, QJsonValue &params, int &id)
