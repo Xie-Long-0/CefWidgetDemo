@@ -1,10 +1,31 @@
 #include "CefWidgetDemo.h"
+#include <QCoreApplication>
+#include <QFile>
+#include <QStringList>
+#include <QUrl>
 
 CefWidgetDemo::CefWidgetDemo(QWidget *parent)
     : QWidget(parent)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     ui.setupUi(this);
+
+    // 默认打开 C++/JS 交互演示页（源码目录下 html/interaction_demo.html）
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        appDir + "/html/interaction_demo.html",
+        appDir + "/../html/interaction_demo.html",
+        appDir + "/interaction_demo.html"
+    };
+    for (const QString &path : candidates)
+    {
+        if (QFile::exists(path))
+        {
+            ui.lineEdit_url->setText(QUrl::fromLocalFile(path).toString());
+            break;
+        }
+    }
+
     m_cefWidget = new MyCefView(MyCef::General);
     ui.vLayout->addWidget(m_cefWidget);
 

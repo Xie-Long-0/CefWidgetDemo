@@ -8,6 +8,8 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QFileDialog>
+#include <QDateTime>
+#include <QSysInfo>
 #include "include/wrapper/cef_helpers.h"
 #include "MyCefApp.h"
 
@@ -34,6 +36,107 @@ private:
 };
 
 static int g_msgId = 10000;
+
+namespace {
+
+void replyToJs(MyCefClient *client, const QJsonValue &id, const QJsonObject &result, const QString &error = QString())
+{
+    QJsonObject response;
+    response["method"] = "cpp_response";
+    response["id"] = id;
+    if (error.isEmpty())
+        response["result"] = result;
+    else
+        response["error"] = error;
+    client->SendMessageToJS(QJsonDocument(response).toJson(QJsonDocument::Compact));
+}
+
+void pushToJs(MyCefClient *client, const QString &text)
+{
+    QJsonObject params;
+    params["text"] = text;
+    QJsonObject push;
+    push["method"] = "cpp_push";
+    push["params"] = params;
+    client->SendMessageToJS(QJsonDocument(push).toJson(QJsonDocument::Compact));
+}
+
+void answerJsDemoRequest(MyCefClient *client, const QByteArray &bytes)
+{
+    QJsonParseError parseError;
+    QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
+        return;
+
+    QJsonObject request = doc.object();
+    const QString method = request.value("method").toString();
+    const QJsonObject params = request.value("params").toObject();
+    const QJsonValue id = request.value("id");
+
+    QJsonObject result;
+    QString error;
+
+    if (method == "js_echo")
+    {
+        const QString text = params.value("text").toString();
+        result["text"] = text;
+        result["length"] = text.toUtf8().size();
+    }
+    else if (method == "js_getTime")
+    {
+        result["iso"] = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+        result["timestampMs"] = QDateTime::currentMSecsSinceEpoch();
+    }
+    else if (method == "js_calculate")
+    {
+        const QJsonValue aValue = params.value("a");
+        const QJsonValue bValue = params.value("b");
+        const QString op = params.value("op").toString();
+        if (!aValue.isDouble() || !bValue.isDouble())
+        {
+            error = "参数 a、b 必须是数字";
+        }
+        else
+        {
+            const double a = aValue.toDouble();
+            const double b = bValue.toDouble();
+            if (op == "+")
+                result["value"] = a + b;
+            else if (op == "-")
+                result["value"] = a - b;
+            else if (op == "*")
+                result["value"] = a * b;
+            else if (op == "/")
+            {
+                if (b == 0)
+                    error = "除数不能为 0";
+                else
+                    result["value"] = a / b;
+            }
+            else
+                error = "不支持的运算符: " + op;
+        }
+    }
+    else if (method == "js_getSystemInfo")
+    {
+        result["product"] = QSysInfo::prettyProductName();
+        result["architecture"] = QSysInfo::currentCpuArchitecture();
+        result["qtVersion"] = QString(QT_VERSION_STR);
+    }
+    else if (method == "js_requestPush")
+    {
+        pushToJs(client, "这是一条由 C++ 主动推送的消息（" + QDateTime::currentDateTime().toString("HH:mm:ss") + "）");
+        result["ok"] = true;
+    }
+    else
+    {
+        return; // 其他业务方法留给 Qt 上层通过 sigJsCommonMsg 处理
+    }
+
+    replyToJs(client, id, result, error);
+}
+
+} // namespace
 
 void MyDevToolsObserver::OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser, int message_id, bool success, const void *result, size_t result_size)
 {
@@ -96,6 +199,12 @@ void MyCefClient::OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>
 void MyCefClient::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int httpStatusCode)
 {
     qDebug("LoadEnd: %s httpstatus: %d", frame->GetURL().ToString().c_str(), httpStatusCode);
+
+    // 示例：交互演示页加载完成后，C++ 主动推送一条欢迎消息
+    if (frame->IsMain() && frame->GetURL().ToString().find("interaction_demo.html") != std::string::npos)
+    {
+        pushToJs(this, "C++ 内核已就绪，可以开始交互了。");
+    }
 }
 
 void MyCefClient::OnLoadError(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, ErrorCode errorCode, const CefString &errorText, const CefString &failedUrl)
@@ -212,7 +321,10 @@ bool MyCefClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRef
             qDebug("JS -> C++: %s %s", message_name.c_str(), data_from_js.c_str());
 
             QByteArray bytes = QByteArray::fromStdString(data_from_js);
+            // 保留既有通道，业务层可通过 MyCefView::sigJsCommonMsg 自行接管
             emit sigJsCommonMsg(bytes);
+            // 演示：解析统一协议并直接回应
+            answerJsDemoRequest(this, bytes);
         }
         return true;
     }
@@ -222,12 +334,18 @@ bool MyCefClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRef
 // 发送消息到JS
 void MyCefClient::SendMessageToJS(const QByteArray &message)
 {
-    if (m_browser)
-    {
-        // 执行JavaScript代码
-        std::string js = "if (window.receiveFromCpp) window.receiveFromCpp('" + message.toStdString() + "')";
-        m_browser->GetMainFrame()->ExecuteJavaScript(js, m_browser->GetMainFrame()->GetURL(), 0);
+    if (!m_browser || !m_browser->GetMainFrame())
+        return;
 
-        qDebug().noquote() << "C++ -> JS:" << message;
-    }
+    // 将内容包装进 JSON 对象字面量，避免引号、换行等字符破坏脚本
+    QJsonObject wrapper;
+    wrapper["payload"] = QString::fromUtf8(message);
+    const std::string jsonLiteral = QJsonDocument(wrapper).toJson(QJsonDocument::Compact).toStdString();
+    const std::string js =
+        "if (typeof window.receiveFromCpp === 'function') {"
+        "window.receiveFromCpp((" + jsonLiteral + ").payload);}";
+
+    m_browser->GetMainFrame()->ExecuteJavaScript(js, m_browser->GetMainFrame()->GetURL(), 0);
+
+    qDebug().noquote() << "C++ -> JS:" << message;
 }

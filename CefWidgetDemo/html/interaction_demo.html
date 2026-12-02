@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CEF · C++ 与网页交互示例</title>
+<style>
+    :root {
+        --bg: #0f172a;
+        --panel: #1e293b;
+        --line: #334155;
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --ok: #4ade80;
+        --err: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Microsoft YaHei", "Segoe UI", sans-serif; }
+    header { padding: 20px 28px; border-bottom: 1px solid var(--line); background: linear-gradient(90deg, #132038, #0f172a); }
+    h1 { margin: 0; font-size: 20px; }
+    header p { margin: 6px 0 0; color: var(--muted); }
+    code { color: #a5f3fc; }
+    main { padding: 24px 28px; max-width: 1100px; margin: 0 auto; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--accent); }
+    label { display: block; color: var(--muted); margin: 10px 0 4px; }
+    input, select { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: #0b1220; color: var(--text); outline: none; }
+    input:focus, select:focus { border-color: var(--accent); }
+    button { margin-top: 14px; padding: 8px 16px; border: 0; border-radius: 6px; background: var(--accent); color: #06283d; font-weight: 600; cursor: pointer; }
+    button:hover { filter: brightness(1.1); }
+    .row { display: flex; gap: 10px; }
+    .result { margin-top: 12px; padding: 10px 12px; min-height: 38px; border-radius: 6px; background: #0b1220; color: var(--ok); white-space: pre-wrap; word-break: break-all; }
+    .result.error { color: var(--err); }
+    .log-card { margin-top: 16px; }
+    .log-head { display: flex; align-items: center; justify-content: space-between; }
+    .log-head button { margin-top: 0; }
+    #log { height: 220px; overflow: auto; background: #0b1220; border-radius: 6px; padding: 10px 12px; font-family: Consolas, monospace; font-size: 12px; }
+    .line { margin: 2px 0; color: var(--muted); }
+    .line .tag { display: inline-block; min-width: 120px; }
+    .line.js .tag { color: var(--accent); }
+    .line.cpp .tag { color: var(--ok); }
+    .line.err, .line.err .tag { color: var(--err); }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #164e63; color: #a5f3fc; font-size: 12px; vertical-align: middle; }
+    .pushbox { min-height: 38px; padding: 10px 12px; border-radius: 6px; background: #0b1220; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+    <h1>CEF · C++ 与网页交互示例 <span class="badge" id="status">正在初始化</span></h1>
+    <p>页面通过 <code>window.sendMessageToCpp(JSON字符串)</code> 调用 C++；C++ 通过 <code>window.receiveFromCpp(JSON字符串)</code> 返回结果或主动推送。</p>
+</header>
+<main>
+    <div class="grid">
+        <section class="card">
+            <h2>1. 回显 Echo</h2>
+            <label for="echoText">发送给 C++ 的文本</label>
+            <input id="echoText" type="text" value="Hello CEF from JavaScript">
+            <button id="btnEcho">调用 js_echo</button>
+            <div id="echoResult" class="result">等待调用…</div>
+        </section>
+
+        <section class="card">
+            <h2>2. 获取 C++ 时间</h2>
+            <p style="color:var(--muted);margin:0">调用 <code>js_getTime</code>，返回浏览器进程的当前时间。</p>
+            <button id="btnTime">调用 js_getTime</button>
+            <div id="timeResult" class="result">等待调用…</div>
+        </section>
+
+        <section class="card">
+            <h2>3. 让 C++ 做计算</h2>
+            <div class="row">
+                <div style="flex:1"><label for="numA">a</label><input id="numA" type="text" value="12"></div>
+                <div style="flex:1"><label for="numB">b</label><input id="numB" type="text" value="4"></div>
+                <div style="flex:1"><label for="op">运算符</label>
+                    <select id="op"><option>+</option><option>-</option><option>*</option><option>/</option></select>
+                </div>
+            </div>
+            <button id="btnCalc">调用 js_calculate</button>
+            <div id="calcResult" class="result">等待调用…</div>
+        </section>
+
+        <section class="card">
+            <h2>4. 获取系统信息</h2>
+            <p style="color:var(--muted);margin:0">调用 <code>js_getSystemInfo</code>，读取 Qt 提供的系统与运行时信息。</p>
+            <button id="btnSys">调用 js_getSystemInfo</button>
+            <div id="sysResult" class="result">等待调用…</div>
+        </section>
+
+        <section class="card">
+            <h2>5. C++ 主动推送</h2>
+            <p style="color:var(--muted);margin:0">调用 <code>js_requestPush</code> 请求 C++ 主动发送 <code>cpp_push</code> 消息。</p>
+            <button id="btnPush">请求推送</button>
+            <div id="pushResult" class="result">等待调用…</div>
+            <label>最近一次 C++ 推送：</label>
+            <div id="pushBox" class="pushbox">（页面加载完成后 C++ 会自动推送一条欢迎消息）</div>
+        </section>
+    </div>
+
+    <section class="card log-card">
+        <div class="log-head"><h2>消息日志</h2><button id="btnClear">清空日志</button></div>
+        <div id="log"></div>
+    </section>
+</main>
+
+<script>
+(function () {
+    'use strict';
+
+    var $ = function (id) { return document.getElementById(id); };
+    var pending = Object.create(null);
+    var nextId = 1;
+
+    function log(kind, tag, text) {
+        var line = document.createElement('div');
+        line.className = 'line ' + kind;
+        var stamp = document.createElement('span');
+        stamp.className = 'tag';
+        stamp.textContent = '[' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '] ' + tag;
+        line.appendChild(stamp);
+        line.appendChild(document.createTextNode(text));
+        var box = $('log');
+        box.appendChild(line);
+        box.scrollTop = box.scrollHeight;
+    }
+
+    function show(id, text, isError) {
+        var el = $(id);
+        el.textContent = (isError ? '错误: ' : '') + text;
+        el.className = 'result' + (isError ? ' error' : '');
+    }
+
+    // JS -> C++：统一协议 {"method": "...", "params": {...}, "id": 123}
+    function callCpp(method, params) {
+        return new Promise(function (resolve, reject) {
+            var id = nextId++;
+            pending[id] = { resolve: resolve, reject: reject };
+            var msg = { method: method, params: params || {}, id: id };
+            log('js', 'JS → C++', JSON.stringify(msg));
+            window.sendMessageToCpp(JSON.stringify(msg));
+            setTimeout(function () {
+                if (pending[id]) {
+                    delete pending[id];
+                    reject(new Error('C++ 响应超时'));
+                }
+            }, 8000);
+        });
+    }
+
+    // C++ -> JS：由 MyCefClient::SendMessageToJS 调用
+    window.receiveFromCpp = function (text) {
+        var msg;
+        try {
+            msg = typeof text === 'string' ? JSON.parse(text) : text;
+        } catch (e) {
+            log('err', 'C++ → JS', '无法解析消息: ' + e.message);
+            return;
+        }
+        log('cpp', 'C++ → JS', JSON.stringify(msg));
+        $('status').textContent = '已连接';
+
+        if (msg.method === 'cpp_response') {
+            var p = pending[msg.id];
+            if (p) {
+                delete pending[msg.id];
+                if (msg.error) { p.reject(new Error(msg.error)); }
+                else { p.resolve(msg.result); }
+            }
+        } else if (msg.method === 'cpp_push') {
+            $('pushBox').textContent = (msg.params && msg.params.text) || JSON.stringify(msg.params);
+        }
+    };
+
+    function bind(buttonId, method, paramsFn, resultId, format) {
+        $(buttonId).addEventListener('click', function () {
+            var params;
+            try { params = paramsFn(); }
+            catch (e) { show(resultId, e.message, true); return; }
+            callCpp(method, params)
+                .then(function (result) { show(resultId, format(result), false); })
+                .catch(function (e) {
+                    show(resultId, e.message, true);
+                    log('err', '错误', e.message);
+                });
+        });
+    }
+
+    bind('btnEcho', 'js_echo', function () {
+        return { text: $('echoText').value };
+    }, 'echoResult', function (r) {
+        return '收到: ' + r.text + '（长度 ' + r.length + '）';
+    });
+
+    bind('btnTime', 'js_getTime', function () {
+        return {};
+    }, 'timeResult', function (r) {
+        return r.iso + '  (' + r.timestampMs + ' ms)';
+    });
+
+    bind('btnCalc', 'js_calculate', function () {
+        return { a: parseFloat($('numA').value), b: parseFloat($('numB').value), op: $('op').value };
+    }, 'calcResult', function (r) {
+        return '结果: ' + r.value;
+    });
+
+    bind('btnSys', 'js_getSystemInfo', function () {
+        return {};
+    }, 'sysResult', function (r) {
+        return '系统: ' + r.product + '\n架构: ' + r.architecture + '\nQt: ' + r.qtVersion;
+    });
+
+    bind('btnPush', 'js_requestPush', function () {
+        return {};
+    }, 'pushResult', function (r) {
+        return r.ok ? '已请求，推送内容见上方。' : '未知结果';
+    });
+
+    $('btnClear').addEventListener('click', function () { $('log').innerHTML = ''; });
+    $('status').textContent = typeof window.sendMessageToCpp === 'function' ? '已注入 C++ 接口' : 'C++ 接口不可用';
+})();
+</script>
+</body>
+</html>
