@@ -302,7 +302,11 @@ void MyCefView::focusOutEvent(QFocusEvent *e)
 
 void MyCefView::wheelEvent(QWheelEvent *e)
 {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+    auto p = e->position();
+#else
     auto p = e->pos();
+#endif
     auto d = e->angleDelta();
     auto m = e->modifiers();
     auto b = e->buttons();
@@ -315,8 +319,8 @@ void MyCefView::wheelEvent(QWheelEvent *e)
     ce.modifiers |= b & Qt::RightButton ? EVENTFLAG_RIGHT_MOUSE_BUTTON : 0;
     ce.modifiers |= b & Qt::MiddleButton ? EVENTFLAG_MIDDLE_MOUSE_BUTTON : 0;
 
-    ce.x = p.x();
-    ce.y = p.y();
+    ce.x = (int)p.x();
+    ce.y = (int)p.y();
 
     // Prevent diagonal scrolling: only allow scrolling in one direction at a time
     if (qAbs(d.x()) > qAbs(d.y()))
