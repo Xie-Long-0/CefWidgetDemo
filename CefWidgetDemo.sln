@@ -7,9 +7,12 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "CefWidgetDemo", "CefWidgetD
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Release|x64 = Release|x64
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B337855C-E0DC-7D84-01D5-2239046B5093}.Release|x64.ActiveCfg = Release|x64
+		{B337855C-E0DC-7D84-01D5-2239046B5093}.Release|x64.Build.0 = Release|x64
 		{B337855C-E0DC-7D84-01D5-2239046B5093}.Release|x86.ActiveCfg = Release|Win32
 		{B337855C-E0DC-7D84-01D5-2239046B5093}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection

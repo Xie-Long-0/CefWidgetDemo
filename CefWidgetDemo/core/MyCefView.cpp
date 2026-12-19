@@ -49,20 +49,20 @@ void MyCefView::init()
 
     CefBrowserHost::CreateBrowser(window_info, m_client, "", bsettings, nullptr, nullptr);
 
-    connect(m_client, &MyCefClient::browserCreated, this, [=] {
+    connect(m_client.get(), &MyCefClient::browserCreated, this, [=] {
         m_client->getBrowser()->GetHost()->WasHidden(!this->isVisible());
         m_client->getBrowser()->GetHost()->WasResized();
         emit browserCreated();
         });
-    connect(m_client, &MyCefClient::browserClosed, this, &MyCefView::browserClosed);
-    connect(m_client, &MyCefClient::loadFinished, this, &MyCefView::loadFinished);
-    connect(m_client, &MyCefClient::sigJsCommonMsg, this, &MyCefView::onReceiveJsCommonMsg);
-    connect(m_client, &MyCefClient::addressChanged, this, &MyCefView::addressChanged);
-    connect(m_client, &MyCefClient::popupWindowOpen, this, [=](const QString &url) {
+    connect(m_client.get(), &MyCefClient::browserClosed, this, &MyCefView::browserClosed);
+    connect(m_client.get(), &MyCefClient::loadFinished, this, &MyCefView::loadFinished);
+    connect(m_client.get(), &MyCefClient::sigJsCommonMsg, this, &MyCefView::onReceiveJsCommonMsg);
+    connect(m_client.get(), &MyCefClient::addressChanged, this, &MyCefView::addressChanged);
+    connect(m_client.get(), &MyCefClient::popupWindowOpen, this, [=](const QString &url) {
         //loadUrl(url, {}); // 直接在当前浏览器加载新 URL
         emit popupWindowOpen(url); // 通知外部打开新窗口
         });
-    connect(m_client, &MyCefClient::sigFocusedNodeChanged, this, &MyCefView::onCefInputStateChanged, Qt::QueuedConnection);
+    connect(m_client.get(), &MyCefClient::sigFocusedNodeChanged, this, &MyCefView::onCefInputStateChanged, Qt::QueuedConnection);
 }
 
 void MyCefView::uninit()

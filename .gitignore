@@ -363,3 +363,5 @@ MigrationBackup/
 FodyWeavers.xsd
 /CefWidgetDemo/GPUCache
 *.exe
+/CefWidgetDemo/DawnCache
+/CefWidgetDemo/bin_x86

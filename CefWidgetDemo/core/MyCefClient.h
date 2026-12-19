@@ -6,6 +6,7 @@
 
 #include "include/cef_client.h"
 #include "include/cef_browser.h"
+#include "include/cef_callback.h"
 #include "include/cef_devtools_message_observer.h"
 #include "MyCefRenderHandler.h"
 
@@ -116,7 +117,7 @@ public:
 
     // CefResourceRequestHandler methods:
     // 拦截资源加载请求
-    cef_return_value_t OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, CefRefPtr<CefRequestCallback> callback) override;
+    cef_return_value_t OnBeforeResourceLoad(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, CefRefPtr<CefCallback> callback) override;
 
     // 拦截下载请求
     void OnBeforeDownload(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> download_item, const CefString &suggested_name, CefRefPtr<CefBeforeDownloadCallback> callback) override;
